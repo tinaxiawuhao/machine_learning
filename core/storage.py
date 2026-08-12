@@ -91,6 +91,7 @@ def save_model(fm: FittedModel, dataset: Dataset, custom_name: str = "",
             "sequence_length": dataset.sequence_length,
             "time_column": dataset.time_column,
             "input_size": dataset.input_size,
+            "dropped_rows": getattr(dataset, "dropped_rows", 0),
         },
         "scaler": dataset.scaler,
         "y_scaler": dataset.y_scaler,
@@ -164,6 +165,7 @@ def load_saved_model(sm: SavedModel) -> tuple[FittedModel, Dataset, dict, dict]:
         time_column=payload["dataset"].get("time_column"),
         summary=payload["dataset"].get("summary", ""),
         categorical_values=payload["dataset"].get("categorical_values", {}),
+        dropped_rows=payload["dataset"].get("dropped_rows", 0),
     )
     fm = FittedModel(
         model=payload["model"],
@@ -212,10 +214,25 @@ def export_onnx(fm: FittedModel, dataset: Dataset) -> Optional[bytes]:
     return None
 
 
+def _scaler_json(scaler) -> Optional[dict]:
+    """导出标准化器参数（兼容 StandardScaler / RobustScaler 等）。"""
+    if scaler is None:
+        return None
+    center = getattr(scaler, "center_", None)
+    if center is None:
+        center = getattr(scaler, "mean_", None)
+    scale = getattr(scaler, "scale_", None)
+    if scale is None:
+        scale = getattr(scaler, "var_", None)
+    return {
+        "type": type(scaler).__name__,
+        "center": center.tolist() if center is not None else None,
+        "scale": scale.tolist() if scale is not None else None,
+    }
+
+
 def preprocessing_config(fm: FittedModel, dataset: Dataset, payload: Optional[dict] = None) -> str:
     """导出预处理配置 JSON（用于跨语言推理）。"""
-    scaler = dataset.scaler
-    y_scaler = dataset.y_scaler
     cfg = {
         "task_type": fm.task_type,
         "model_name": fm.model_name,
@@ -225,16 +242,11 @@ def preprocessing_config(fm: FittedModel, dataset: Dataset, payload: Optional[di
         "processed_feature_names_in_order": dataset.processed_feature_names,
         "categorical_columns": dataset.categorical_columns,
         "is_time_series": dataset.is_time_series,
-        "X_scaler": {
-            "type": type(scaler).__name__,
-            "center": getattr(scaler, "center_", None).tolist() if hasattr(scaler, "center_") else None,
-            "scale": getattr(scaler, "scale_", None).tolist() if hasattr(scaler, "scale_") else None,
-        } if scaler is not None else None,
-        "y_scaler": {
-            "type": type(y_scaler).__name__,
-            "mean": getattr(y_scaler, "mean_", None).tolist() if hasattr(y_scaler, "mean_") else None,
-            "scale": getattr(y_scaler, "scale_", None).tolist() if hasattr(y_scaler, "scale_") else None,
-        } if y_scaler is not None else None,
+        "sequence_length": dataset.sequence_length,
+        "prediction_horizon": dataset.prediction_horizon,
+        "time_column": dataset.time_column,
+        "X_scaler": _scaler_json(dataset.scaler),
+        "y_scaler": _scaler_json(dataset.y_scaler),
         "class_names": dataset.class_names,
     }
     return json.dumps(cfg, ensure_ascii=False, indent=2, default=str)

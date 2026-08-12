@@ -1,7 +1,21 @@
 # ============================================================
-#  ML Studio —— 现代化低代码机器学习平台
+#  ML Studio —— GPU 版镜像（CUDA 12.4）
+#
+#  兼容性（本机 + 服务器同时适用）：
+#    - 本机    RTX 3080（CC 8.6）驱动 610.88 / CUDA UMD 13.3
+#    - 服务器  RTX 2070（CC 7.5）驱动 580.173 / CUDA 13.0
+#  原理：
+#    1) 容器内 CUDA 运行时版本必须 <= 主机驱动支持的 CUDA 版本。
+#       两台主机均为 13.x，故选用 CUDA 12.4 的 PyTorch 可同时兼容。
+#    2) PyTorch cu124 wheel 内置 sm_75(图灵) 与 sm_86(安培) 内核，
+#       RTX 2070 / RTX 3080 均在支持范围内。
+#    3) 运行时只需主机通过 nvidia-container-toolkit 挂载驱动
+#       （libcuda.so.1），容器内无需安装完整 CUDA toolkit。
+#
 #  构建：docker build -t ml-studio .
-#  运行：docker run -p 8501:8501 -v $(pwd)/models:/app/models ml-studio
+#  运行（主机需已安装 nvidia-container-toolkit）：
+#     docker run --gpus all -p 8501:8501 -v $(pwd)/models:/app/models ml-studio
+#  或 docker compose up -d --build
 # ============================================================
 
 FROM python:3.12-slim
@@ -15,7 +29,10 @@ ENV PYTHONUNBUFFERED=1 \
     STREAMLIT_SERVER_MAX_UPLOAD_SIZE=200 \
     STREAMLIT_BROWSER_GATHER_USAGE_STATS=false \
     STREAMLIT_THEME_BASE=light \
-    STREAMLIT_THEME_PRIMARY_COLOR="#6366F1"
+    STREAMLIT_THEME_PRIMARY_COLOR="#6366F1" \
+    # nvidia-container-toolkit 运行时配置（不传 --gpus 时也会生效）
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
 # 系统依赖：libgomp1 供 LightGBM 使用；curl 供健康检查
 RUN apt-get update \
@@ -26,16 +43,18 @@ RUN apt-get update \
 
 WORKDIR /app
 
-# ---- 构建参数（镜像源，国内网络建议使用阿里云镜像加速）----
+# ---- 构建参数（国内网络请用镜像加速）----
 #   docker build --build-arg PIP_INDEX=https://mirrors.aliyun.com/pypi/simple/ -t ml-studio .
 ARG PIP_INDEX=https://pypi.org/simple
-ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
+# CUDA 12.4 版 PyTorch（内置 CUDA runtime + cuDNN，兼容驱动 CUDA >= 12.4）
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cu124
+ARG TORCH_VERSION=2.6.0
 
-# 1) 先安装 CPU 版 PyTorch（体积小、免 CUDA 依赖）
-# 2) 再安装核心依赖
-# 3) 最后安装可选增强：SHAP 解释 / ONNX 导出
+# 1) 安装 GPU 版 PyTorch（cu124，需主机驱动 CUDA >= 12.4）
+# 2) 安装核心依赖（xgboost 官方 wheel 已内置 GPU 支持）
+# 3) 安装可选增强：SHAP 解释 / ONNX 导出
 COPY requirements.txt ./
-RUN pip install --no-cache-dir torch --index-url ${TORCH_INDEX} \
+RUN pip install --no-cache-dir torch==${TORCH_VERSION} --index-url ${TORCH_INDEX} \
     && pip install --no-cache-dir -r requirements.txt --index-url ${PIP_INDEX} \
     && pip install --no-cache-dir shap onnx onnxruntime --index-url ${PIP_INDEX}
 

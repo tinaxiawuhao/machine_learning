@@ -9,7 +9,11 @@ __pycache__/
 
 # 运行产物
 models/
+assets/
 log/
+logs/
+catboost_info/
+*.log
 
 # 版本控制 / IDE
 .git/

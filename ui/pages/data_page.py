@@ -29,7 +29,15 @@ def render():
 
     if st.session_state.df is None:
         with cfg_col:
-            st.info("上传文件后，即可进行列选择与预处理配置。")
+            st.markdown("""
+<div class="callout">
+  <span class="icon">1</span>
+  <div>
+    <h5>等待上传数据集</h5>
+    <p>上传 CSV / Excel 文件后，即可进行目标列、特征列选择与预处理配置。</p>
+  </div>
+</div>
+""", unsafe_allow_html=True)
         return
 
     df = st.session_state.df
@@ -136,3 +144,5 @@ def render():
             st.caption(f"目标列：{', '.join(ds.target_columns)}")
         if ds.categorical_columns:
             st.caption(f"分类特征（已自动编码）：{', '.join(ds.categorical_columns)}")
+        if getattr(ds, "dropped_rows", 0):
+            st.warning(f"已自动剔除 {ds.dropped_rows} 行目标值为空/非法的样本（监督学习无法处理）。")

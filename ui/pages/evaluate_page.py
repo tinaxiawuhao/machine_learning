@@ -16,14 +16,14 @@ from ui.components import require_dataset
 def _render_classification(res):
     m = res.metrics
     c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric("准确率", f"{m.get('accuracy', 0):.4f}")
-    c2.metric("平衡准确率", f"{m.get('balanced_accuracy', 0):.4f}")
-    c3.metric("F1 (macro)", f"{m.get('f1_macro', 0):.4f}")
-    c4.metric("F1 (weighted)", f"{m.get('f1_weighted', 0):.4f}")
+    c1.metric("准确率（Accuracy）", f"{m.get('accuracy', 0):.4f}")
+    c2.metric("平衡准确率（Balanced Acc）", f"{m.get('balanced_accuracy', 0):.4f}")
+    c3.metric("F1（宏平均 Macro）", f"{m.get('f1_macro', 0):.4f}")
+    c4.metric("F1（加权平均 Weighted）", f"{m.get('f1_weighted', 0):.4f}")
     if m.get("roc_auc") is not None:
-        c5.metric("ROC AUC", f"{m['roc_auc']:.4f}")
+        c5.metric("ROC AUC（曲线下面积）", f"{m['roc_auc']:.4f}")
     else:
-        c5.metric("类别数", len(res.class_names))
+        c5.metric("类别数（Class Count）", len(res.class_names))
 
     tabs = st.tabs(["混淆矩阵", "分类报告", "ROC 曲线", "PR 曲线", "训练损失"])
     with tabs[0]:
@@ -57,13 +57,13 @@ def _render_classification(res):
 def _render_regression(res):
     m = res.metrics
     c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric("R²", f"{m.get('r2', 0):.4f}")
-    c2.metric("调整 R²", f"{m.get('adjusted_r2', 0):.4f}")
-    c3.metric("RMSE", f"{m.get('rmse', 0):.4f}")
-    c4.metric("MAE", f"{m.get('mae', 0):.4f}")
-    c5.metric("MSE", f"{m.get('mse', 0):.4f}")
+    c1.metric("R²（决定系数）", f"{m.get('r2', 0):.4f}")
+    c2.metric("调整 R²（调整决定系数）", f"{m.get('adjusted_r2', 0):.4f}")
+    c3.metric("RMSE（均方根误差）", f"{m.get('rmse', 0):.4f}")
+    c4.metric("MAE（平均绝对误差）", f"{m.get('mae', 0):.4f}")
+    c5.metric("MSE（均方误差）", f"{m.get('mse', 0):.4f}")
     if m.get("mape") is not None:
-        st.metric("MAPE", f"{m['mape']:.2f}%")
+        st.metric("MAPE（平均绝对百分比误差）", f"{m['mape']:.2f}%")
 
     tabs = st.tabs(["回归诊断图", "训练损失"])
     with tabs[0]:

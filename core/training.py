@@ -47,6 +47,12 @@ def train_model(dataset: Dataset, model_name: str, params: dict,
     if spec is None:
         raise ValueError(f"未知模型: {model_name}")
 
+    # 防御校验：旧版本缓存的脏数据集可能含 NaN/Inf 标签
+    from core.data import validate_dataset_targets
+    err = validate_dataset_targets(dataset)
+    if err:
+        raise ValueError(err)
+
     is_dl = spec.kind == "dl"
     task_type = dataset.task_type
 

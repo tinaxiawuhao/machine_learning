@@ -272,6 +272,13 @@ def run_automl(dataset: Dataset, model_names: list[str],
     if config is None:
         config = AutomlConfig()
     task = dataset.task_type
+
+    # 防御校验：旧版本缓存的脏数据集可能含 NaN/Inf 标签
+    from core.data import validate_dataset_targets
+    bad = validate_dataset_targets(dataset)
+    if bad:
+        raise ValueError(bad)
+
     start = time.time()
 
     # 时间序列走专用路径
@@ -453,3 +460,174 @@ def _build_ensemble(fitted: dict, rows: list[dict], dataset, task, method,
         ensemble_info={"method": method, "members": top_names},
     )
     return fm, metrics
+
+
+# ==================== 集成模型优化重训 ====================
+
+def parse_ensemble_members(label: str) -> list[str]:
+    """从 Ensemble(a+b+c) 标签中解析成员模型名。"""
+    if label.startswith("Ensemble(") and label.endswith(")"):
+        inner = label[len("Ensemble("):-1]
+        return [m.strip() for m in inner.split("+") if m.strip()]
+    return []
+
+
+# 集成优化训练：每个成员更充分的超参组合（按训练强度缩放迭代数）
+ENSEMBLE_OPT_COMBOS = {
+    "XGBoost": [
+        {"learning_rate": 0.03, "n_estimators": 600, "max_depth": 6, "subsample": 0.9},
+        {"learning_rate": 0.02, "n_estimators": 900, "max_depth": 5, "subsample": 0.85},
+        {"learning_rate": 0.01, "n_estimators": 1200, "max_depth": 4, "subsample": 0.8},
+    ],
+    "LightGBM": [
+        {"learning_rate": 0.03, "n_estimators": 600, "num_leaves": 31, "max_depth": 6},
+        {"learning_rate": 0.02, "n_estimators": 900, "num_leaves": 24, "max_depth": 5},
+        {"learning_rate": 0.01, "n_estimators": 1200, "num_leaves": 40, "max_depth": 4},
+    ],
+    "CatBoost": [
+        {"learning_rate": 0.03, "iterations": 600, "depth": 6, "l2_leaf_reg": 3.0},
+        {"learning_rate": 0.02, "iterations": 900, "depth": 5, "l2_leaf_reg": 4.0},
+        {"learning_rate": 0.01, "iterations": 1200, "depth": 4, "l2_leaf_reg": 3.0},
+    ],
+    "Random Forest": [
+        {"n_estimators": 400, "max_depth": None},
+        {"n_estimators": 600, "max_depth": None},
+    ],
+    "Gradient Boosting": [
+        {"learning_rate": 0.05, "n_estimators": 400},
+        {"learning_rate": 0.02, "n_estimators": 800},
+    ],
+    "Hist Gradient Boosting": [
+        {"learning_rate": 0.05, "max_iter": 400},
+        {"learning_rate": 0.02, "max_iter": 800},
+    ],
+    "AdaBoost": [
+        {"n_estimators": 400, "learning_rate": 0.5},
+        {"n_estimators": 800, "learning_rate": 0.3},
+    ],
+    "Decision Tree": [
+        {"max_depth": 5}, {"max_depth": 10}, {"max_depth": None},
+    ],
+    "KNN": [
+        {"n_neighbors": 3, "weights": "distance"},
+        {"n_neighbors": 5, "weights": "distance"},
+        {"n_neighbors": 10, "weights": "uniform"},
+    ],
+    "SVC / SVR": [
+        {"C": 1.0, "kernel": "rbf", "gamma": "scale"},
+        {"C": 10.0, "kernel": "rbf", "gamma": "scale"},
+        {"C": 1.0, "kernel": "linear"},
+    ],
+    "Logistic Regression": [
+        {"C": 0.1}, {"C": 1.0}, {"C": 10.0},
+    ],
+    "Ridge Regression": [
+        {"alpha": 0.1}, {"alpha": 1.0}, {"alpha": 10.0},
+    ],
+    "Lasso": [
+        {"alpha": 0.01}, {"alpha": 0.1}, {"alpha": 1.0},
+    ],
+    "ElasticNet": [
+        {"alpha": 0.01}, {"alpha": 0.1}, {"alpha": 1.0},
+    ],
+    "Linear Regression": [{}],
+    "Bayesian Ridge": [{}],
+    "Naive Bayes": [{}],
+}
+
+
+def _scale_iterations(combo: dict, scale: int) -> dict:
+    c = dict(combo)
+    for k in ("n_estimators", "iterations", "max_iter"):
+        if k in c:
+            c[k] = int(c[k] * scale)
+    return c
+
+
+def train_optimized_ensemble(dataset: Dataset, members: list[str],
+                             method: str = "voting",
+                             search_combos: int = 3,
+                             iter_scale: int = 2,
+                             progress_cb=None) -> FittedModel:
+    """对 AutoML 采纳的集成模型做优化重训。
+
+    每个成员在内部验证集上尝试多组更充分的超参组合（训练时间更长），
+    选出最佳参数后在完整数据上重建成员，再组合为 投票/堆叠 集成。
+    """
+    from sklearn.base import clone
+    from sklearn.ensemble import (StackingClassifier, StackingRegressor,
+                                  VotingClassifier, VotingRegressor)
+    from sklearn.linear_model import LogisticRegression, Ridge
+    from core.models.registry import build_estimator
+
+    task = dataset.task_type
+    X = dataset.X_train
+    y = dataset.y_train.ravel() if task == TASK_CLASSIFICATION else dataset.y_train
+
+    strat = y if task == TASK_CLASSIFICATION else None
+    try:
+        X_fit, X_val, y_fit, y_val = train_test_split(
+            X, y, test_size=0.15, random_state=SEED, stratify=strat)
+    except ValueError:
+        X_fit, X_val, y_fit, y_val = train_test_split(
+            X, y, test_size=0.15, random_state=SEED)
+
+    best_params = {}
+    total = len(members)
+    for i, name in enumerate(members):
+        if progress_cb:
+            progress_cb(i / max(total, 1), f"优化成员模型 ({i + 1}/{total}): {name}")
+        base = get_params_for_model(name, task)
+        base["early_stopping"] = True
+        combos = ENSEMBLE_OPT_COMBOS.get(name, [{}])
+        combos = [_scale_iterations(c, iter_scale) for c in combos][:search_combos]
+        best_score, best_params[name] = -1e18, base
+        for combo in combos:
+            params = {**base, **combo}
+            for k in ("n_estimators", "iterations", "max_iter"):
+                if k in params:
+                    params["epochs"] = max(params.get("epochs", 100), params[k])
+                    break
+            try:
+                fm = train_model(dataset, name, params, X_fit=X_fit, y_fit=y_fit,
+                                 X_val=X_val, y_val=y_val, progress_cb=None)
+                m = _score_full(fm.model, X_val, y_val, dataset)
+                score = _primary(task, m)
+                if score > best_score:
+                    best_score, best_params[name] = score, params
+            except Exception:
+                continue
+
+    # 用最佳参数在完整数据上重建成员并组合集成
+    if progress_cb:
+        progress_cb(0.92, "构建集成模型...")
+    estimators = [(name, build_estimator(name, task, best_params[name]))
+                  for name in members]
+    if task == TASK_CLASSIFICATION:
+        if method == "stacking":
+            ens = StackingClassifier(
+                estimators=estimators,
+                final_estimator=LogisticRegression(max_iter=2000),
+                cv=max(2, min(3, len(X) // 5 + 1)), n_jobs=1)
+        else:
+            ens = VotingClassifier(estimators=estimators, voting="soft")
+    else:
+        if method == "stacking":
+            ens = StackingRegressor(
+                estimators=estimators, final_estimator=Ridge(),
+                cv=max(2, min(3, len(X) // 5 + 1)), n_jobs=1)
+        else:
+            ens = VotingRegressor(estimators=estimators)
+
+    t0 = time.time()
+    ens.fit(X, y)
+    fit_time = time.time() - t0
+    return FittedModel(
+        model=ens,
+        model_name=f"Ensemble({'+'.join(members)})",
+        model_kind="ensemble", framework="scikit-learn", task_type=task,
+        params={"method": method, "members": list(members), "optimized": True},
+        fit_time=fit_time,
+        is_ensemble=True,
+        ensemble_info={"method": method, "members": list(members), "optimized": True},
+    )

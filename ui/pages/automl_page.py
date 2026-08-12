@@ -85,6 +85,11 @@ def render():
 
     # ================= 开始 =================
     if st.button("🚀 启动 AutoML", type="primary", width='stretch'):
+        from core.data import validate_dataset_targets
+        bad = validate_dataset_targets(ds)
+        if bad:
+            st.error(f"{bad}\n\n👉 请到「数据准备」页点击「生成数据集」重建数据。")
+            return
         config = AutomlConfig(
             scope="quick" if scope.startswith("快速") else "full",
             hyperparameter_search="light" if search.startswith("轻量") else "default",
@@ -145,9 +150,15 @@ def render():
         adopt = st.selectbox("选择模型", lb["模型"].tolist())
         if st.button("✅ 采纳该模型", type="primary"):
             fm = st.session_state.fitted_models.get(adopt)
+            if fm is None:
+                # 集成模型以 model_name 存储（字典键为 "Ensemble"）
+                for _fm in st.session_state.fitted_models.values():
+                    if getattr(_fm, "model_name", None) == adopt:
+                        fm = _fm
+                        break
             st.session_state.active_fitted = adopt
             if fm is not None:
-                # 记住 AutoML 探索到的最佳参数，供训练页预填
+                # 记住 AutoML 探索到的最佳参数，供训练页预填/优化训练
                 st.session_state.adopted_model = adopt
                 st.session_state.adopted_params = dict(fm.params)
             st.session_state.page = "训练"

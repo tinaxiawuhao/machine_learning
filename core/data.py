@@ -56,6 +56,9 @@ class Dataset:
     # 分类特征取值（供预测页下拉选择，持久化模型也能用）
     categorical_values: dict = field(default_factory=dict)
 
+    # 因目标值无效（NaN/Inf/0 过滤）而被剔除的行数
+    dropped_rows: int = 0
+
     @property
     def input_size(self) -> int:
         arr = self.X_train if self.X_train is not None else self.X_test
@@ -107,6 +110,36 @@ def _fill_nulls(X: pd.DataFrame) -> pd.DataFrame:
     return X
 
 
+def _valid_target_mask(y: pd.DataFrame) -> np.ndarray:
+    """目标列有效行掩码：剔除 NaN；数值目标同时剔除 Inf。"""
+    mask = ~y.isnull().any(axis=1).to_numpy()
+    if mask.any():
+        try:
+            num = y[mask].astype(float)
+            finite = np.isfinite(num.to_numpy()).all(axis=1)
+            mask[mask] = finite
+        except (ValueError, TypeError):
+            pass
+    return mask
+
+
+def validate_dataset_targets(dataset) -> Optional[str]:
+    """校验数据集标签是否合法（防御旧版本缓存的脏数据）。
+
+    返回描述性错误信息；数据可用时返回 None。
+    """
+    for name, arr in (("训练集", getattr(dataset, "y_train", None)),
+                      ("测试集", getattr(dataset, "y_test", None))):
+        if arr is not None and getattr(arr, "size", 0):
+            try:
+                if not np.isfinite(np.asarray(arr, dtype=float)).all():
+                    return (f"{name}标签包含 NaN/Inf 等非法值。请回到「数据准备」页"
+                            "重新生成数据集（系统会自动剔除无效目标行）。")
+            except (ValueError, TypeError):
+                pass
+    return None
+
+
 def prepare_dataset(
     df: pd.DataFrame,
     feature_columns: list,
@@ -141,15 +174,18 @@ def prepare_dataset(
     if time_column and time_column in df.columns:
         time_series_vals = df[time_column]
 
-    # 目标值过滤
+    # 目标值过滤：NaN/Inf 无条件剔除（监督学习无法处理），drop_zero 时再剔除 0
+    valid_mask = _valid_target_mask(y)
     if drop_zero_targets:
-        if isinstance(y, pd.DataFrame):
-            mask = ~((y == 0).any(axis=1) | (y.isnull().any(axis=1)))
-        else:
-            mask = ~((y == 0) | (y.isnull()))
-        X, y = X[mask], y[mask]
-        if time_series_vals is not None:
-            time_series_vals = time_series_vals.loc[X.index]
+        zero_mask = ~((y == 0).any(axis=1) | y.isnull().any(axis=1)).to_numpy()
+        valid_mask &= zero_mask
+    dropped = int((~valid_mask).sum())
+    if not valid_mask.any():
+        raise ValueError(
+            "目标变量经清洗后无有效样本：请检查目标列是否全为 NaN / 空值 / 0。")
+    X, y = X[valid_mask], y[valid_mask]
+    if time_series_vals is not None:
+        time_series_vals = time_series_vals.loc[X.index]
 
     # 特征缺失值处理
     X = _fill_nulls(X)
@@ -243,6 +279,9 @@ def prepare_dataset(
         X_test_2d = X_test.reshape(-1, X_sorted.shape[1])
         X_train = scaler.fit_transform(X_train_2d).reshape(X_train.shape)
         X_test = scaler.transform(X_test_2d).reshape(X_test.shape)
+        # 常量特征可能导致 RobustScaler 产生 NaN/Inf，统一替换为 0
+        X_train = np.nan_to_num(X_train, nan=0.0, posinf=0.0, neginf=0.0)
+        X_test = np.nan_to_num(X_test, nan=0.0, posinf=0.0, neginf=0.0)
         ds_ts = True
     else:
         X_values = X.values.astype(float)
@@ -256,6 +295,9 @@ def prepare_dataset(
         scaler = RobustScaler()
         X_train = scaler.fit_transform(X_train)
         X_test = scaler.transform(X_test)
+        # 常量特征可能导致 RobustScaler 产生 NaN/Inf，统一替换为 0
+        X_train = np.nan_to_num(X_train, nan=0.0, posinf=0.0, neginf=0.0)
+        X_test = np.nan_to_num(X_test, nan=0.0, posinf=0.0, neginf=0.0)
         ds_ts = False
 
     if progress_cb:
@@ -265,6 +307,7 @@ def prepare_dataset(
         f"样本数 {len(df)} | 特征 {X.shape[1]} | "
         f"训练集 {len(X_train)} / 测试集 {len(X_test)} | "
         f"{'时间序列(窗口 ' + str(sequence_length) + ')' if ds_ts else '表格数据'}"
+        + (f" | 剔除无效目标行 {dropped}" if dropped else "")
     )
 
     ds = Dataset(
@@ -289,6 +332,7 @@ def prepare_dataset(
         time_column=time_column if ds_ts else None,
         summary=summary,
         categorical_values=categorical_values,
+        dropped_rows=dropped,
     )
     return ds
 

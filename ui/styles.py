@@ -392,12 +392,13 @@ hr { border-color: var(--mc-border-light); }
 .stDeployButton { display: none !important; }
 [data-testid="stToolbar"] { display: none !important; }
 [data-testid="stDecoration"] { display: none !important; }
+[data-testid="stHeader"] { display: none !important; }
 
 /* ========== 正文排版与间距 ========== */
 .block-container {
     max-width: 1380px;
     margin: 0 auto;
-    padding-top: 1.6rem;
+    padding-top: 1.8rem;
     padding-bottom: 3.5rem;
 }
 h1, h2, h3, h4, h5, h6 { color: var(--mc-text-primary); font-weight: 700; letter-spacing: -0.01em; }
@@ -500,6 +501,44 @@ a { color: var(--mc-primary); }
     border: 1px solid var(--mc-border-light);
 }
 [data-testid="stAlert"] [data-testid="stCaptionContainer"] { color: var(--mc-text-secondary); }
+
+/* ========== 自定义提示卡（callout） ========== */
+.callout {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    background: var(--mc-primary-bg);
+    border: 1px solid rgba(26, 109, 255, 0.2);
+    border-left: 4px solid var(--mc-primary);
+    border-radius: 12px;
+    padding: 16px 18px;
+    margin: 6px 0;
+}
+.callout .icon {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: var(--mc-primary);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 0.9rem;
+}
+.callout h5 {
+    margin: 0 0 4px;
+    color: var(--mc-primary);
+    font-size: 0.95rem;
+    font-weight: 700;
+}
+.callout p {
+    margin: 0;
+    color: var(--mc-text-secondary);
+    font-size: 0.88rem;
+    line-height: 1.6;
+}
 
 /* ========== 表格 ========== */
 [data-testid="stDataFrame"] {
