@@ -13,6 +13,11 @@ def _is_tree_model(model) -> bool:
     return hasattr(model, "feature_importances_")
 
 
+def _is_dl_model(model) -> bool:
+    """是否为 PyTorch 深度学习模型（TorchEstimator）。"""
+    return hasattr(model, "net") and hasattr(model, "is_fitted")
+
+
 def _inner_model(model):
     """取 Pipeline 末层模型（AutoML 的模型是带特征工程的 Pipeline）。"""
     if hasattr(model, "named_steps") and hasattr(model, "steps"):
@@ -53,7 +58,8 @@ def _native_importance(model, X, names):
 def feature_importance(model, dataset: Dataset, top_n: int = 20):
     """获取特征重要性（原生 / 置换）。"""
     X = dataset.X_train
-    if dataset.is_time_series:
+    # 时间序列：非深度学习按最后时间步展平；深度学习保留序列结构
+    if dataset.is_time_series and not _is_dl_model(model):
         X = X[:, -1, :]
     names = dataset.processed_feature_names or [f"f{i}" for i in range(X.shape[1])]
 
@@ -88,7 +94,8 @@ def shap_values(model, dataset: Dataset, sample: int = 200):
         return None, None
 
     X = dataset.X_train
-    if dataset.is_time_series:
+    # 时间序列：非深度学习按最后时间步展平；深度学习保留序列结构
+    if dataset.is_time_series and not _is_dl_model(model):
         X = X[:, -1, :]
     names = dataset.processed_feature_names or [f"f{i}" for i in range(X.shape[1])]
 

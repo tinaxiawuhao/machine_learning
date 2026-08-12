@@ -235,15 +235,22 @@ def prepare_dataset(
     # 目标编码
     label_encoder, y_scaler = None, None
     if task_type == TASK_CLASSIFICATION:
-        y_raw = y.iloc[:, 0] if isinstance(y, pd.DataFrame) else y
+        y_raw = y.iloc[:, 0] if isinstance(y, pd.DataFrame) and y.shape[1] == 1 else y
         label_encoder = LabelEncoder()
         y_enc = label_encoder.fit_transform(y_raw.astype(str))
         class_names = [str(c) for c in label_encoder.classes_]
         n_classes = len(class_names)
         y_arr = y_enc.reshape(-1, 1).astype(np.float32)
     else:
-        y_raw = y.iloc[:, 0] if isinstance(y, pd.DataFrame) else y
-        y_2d = y_raw.values.reshape(-1, 1) if isinstance(y, pd.Series) or y.shape[1] == 1 else y_raw.values
+        # 回归：单目标取 1 列，多目标保留全部列（按列分别标准化）
+        if isinstance(y, pd.DataFrame) and y.shape[1] == 1:
+            y_raw = y.iloc[:, 0]
+        else:
+            y_raw = y
+        if isinstance(y_raw, pd.Series):
+            y_2d = y_raw.values.reshape(-1, 1)
+        else:
+            y_2d = y_raw.values.astype(float)
         y_2d = y_2d.astype(float)
         y_scaler = StandardScaler()
         y_arr = y_scaler.fit_transform(y_2d)

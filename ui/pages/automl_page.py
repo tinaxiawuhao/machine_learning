@@ -10,9 +10,41 @@ from core.config import TASK_CLASSIFICATION
 from core.feature_engineering import FeatureEngineeringConfig
 from ui.components import require_dataset
 
+# 训练速度提示（用于悬浮展示）
+_SLOW_MARKS = {"SVC / SVR": "训练较慢", "KNN": "预测较慢"}
+
+
+def _mark_slow(names) -> list[str]:
+    return [f"{n}（{_SLOW_MARKS[n]}）" if n in _SLOW_MARKS else n for n in names]
+
+
+def _inject_scope_tooltips(quick_label: str, full_label: str,
+                           quick_names: list, full_names: list):
+    """为「快速 / 全面」两个单选项注入 CSS 悬浮提示，悬停展示对应模型清单。"""
+    quick_text = f"{quick_label}：{'、'.join(_mark_slow(quick_names))}"
+    full_text = f"{full_label}：{'、'.join(_mark_slow(full_names))}"
+    def esc(s):
+        return s.replace("\\", "\\\\").replace('"', '\\"')
+    st.markdown(f"""
+<style>
+div[data-testid="stRadio"] > div > label {{ position: relative; }}
+div[data-testid="stRadio"] > div > label::after {{
+    content: "{esc(quick_text)}";
+    position: absolute; top: 112%; left: 0;
+    width: 300px; z-index: 1000;
+    background: #1a2332; color: #fff;
+    padding: 10px 12px; border-radius: 8px;
+    font-size: 0.74rem; font-weight: 400; line-height: 1.6;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    opacity: 0; pointer-events: none; transition: opacity .15s;
+}}
+div[data-testid="stRadio"] > div > label:nth-of-type(2)::after {{ content: "{esc(full_text)}"; }}
+div[data-testid="stRadio"] > div > label:hover::after {{ opacity: 1; }}
+</style>
+""", unsafe_allow_html=True)
+
 
 def render():
-    
     st.markdown("自动完成 **特征工程 → 超参搜索 → 交叉验证 → 集成 → 排行榜** 全流程，让模型自己证明实力。")
 
     if not require_dataset():
@@ -30,9 +62,19 @@ def render():
         c1, c2, c3 = st.columns(3)
 
         with c1:
+            quick_names = quick_model_names(task_type)
+            full_names = all_model_names(task_type)
+            quick_label = f"快速 ({len(quick_names)} 个代表模型)"
+            full_label = f"全面 ({len(full_names)} 个模型)"
+
             st.markdown("**📋 探索范围**")
-            scope = st.radio("范围", ["快速 (10 个代表模型)", "全面 (全部模型)"], index=0,
-                             help="快速：仅运行常用且高效的模型")
+            scope = st.radio("范围", [quick_label, full_label], index=0,
+                             help="快速：仅运行常用且高效的模型；全面：运行全部可用模型（耗时更长）。"
+                                  "提示：SVC/SVR 训练较慢，KNN 训练快但预测较慢。")
+            _inject_scope_tooltips(quick_label, full_label, quick_names, full_names)
+            scope_names = quick_names if scope.startswith("快速") else full_names
+            st.caption("包含：" + "、".join(_mark_slow(scope_names)))
+
             search = st.radio("超参搜索", ["默认参数", "轻量搜索 (每模型 ≤3 组)"], index=0,
                               help="轻量搜索会对关键超参做少量组合尝试，更可能找到更好的模型")
 
@@ -77,9 +119,9 @@ def render():
 
     # 预显示模型数量
     if scope.startswith("快速"):
-        names = quick_model_names(task_type)
+        names = quick_names
     else:
-        names = all_model_names(task_type)
+        names = full_names
     st.caption(f"将探索 **{len(names)}** 个模型"
                + ("（轻量搜索下最多尝试组合）" if search.startswith("轻量") else ""))
 
@@ -90,6 +132,9 @@ def render():
         if bad:
             st.error(f"{bad}\n\n👉 请到「数据准备」页点击「生成数据集」重建数据。")
             return
+        # 新一轮探索，旧的采纳参数不再适用
+        st.session_state.pop("adopted_model", None)
+        st.session_state.pop("adopted_params", None)
         config = AutomlConfig(
             scope="quick" if scope.startswith("快速") else "full",
             hyperparameter_search="light" if search.startswith("轻量") else "default",

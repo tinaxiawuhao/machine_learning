@@ -73,7 +73,7 @@ FAMILY_KNN = "近邻模型 (KNN)"
 FAMILY_NAIVE = "朴素贝叶斯 (Naive Bayes)"
 FAMILY_DL = "深度学习 (Deep Learning)"
 
-# 推荐用于分类的快速模型（AutoML Quick 模式）
+# 推荐用于分类的快速模型（AutoML Quick 模式，SVC/SVR 训练较慢，归入全面范围）
 QUICK_CLASSIFIERS = [
     "Logistic Regression",
     "Random Forest",
@@ -83,7 +83,6 @@ QUICK_CLASSIFIERS = [
     "CatBoost",
     "KNN",
     "Naive Bayes",
-    "SVC / SVR",
     "Decision Tree",
 ]
 
@@ -99,7 +98,6 @@ QUICK_REGRESSORS = [
     "XGBoost",
     "CatBoost",
     "KNN",
-    "SVC / SVR",
 ]
 
 # AutoML 默认超时（秒/模型）
