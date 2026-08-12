@@ -1,15 +1,14 @@
 # ============================================================
-#  ML Studio docker-compose 部署（GPU 版，CUDA 12.4）
+#  ML Studio docker-compose 部署（GPU 版，PyTorch 2.6.0 / CUDA 12.x）
 #
 #  前提：宿主机已安装 nvidia-container-toolkit
 #    - Linux：   https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/
 #    - Windows： Docker Desktop 需开启 GPU 支持（WSL2 后端 + NVIDIA WSL 驱动）
 #
+#  国内网络：apt / pip 均在 Dockerfile 内默认走阿里云镜像，无需额外参数。
+#
 #  用法：
 #     docker compose up -d --build
-#  国内网络（镜像加速）：
-#     docker compose build --build-arg PIP_INDEX=https://mirrors.aliyun.com/pypi/simple/
-#     docker compose up -d
 #  访问：http://localhost:8501
 #
 #  若 Compose 版本过旧不支持 `gpus`，可用 docker run 代替：
@@ -21,9 +20,8 @@ services:
     build:
       context: .
       args:
-        # 国内网络建议：https://mirrors.aliyun.com/pypi/simple/
-        PIP_INDEX: https://pypi.org/simple
-        TORCH_INDEX: https://download.pytorch.org/whl/cu124
+        # 国内网络默认：https://mirrors.aliyun.com/pypi/simple/
+        PIP_INDEX: https://mirrors.aliyun.com/pypi/simple/
     image: ml-studio:latest
     container_name: ml-studio
     # 将所有 GPU 暴露给容器（等价 docker run --gpus all）

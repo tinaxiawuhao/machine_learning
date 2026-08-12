@@ -1,16 +1,19 @@
 # ============================================================
-#  ML Studio —— GPU 版镜像（CUDA 12.4）
+#  ML Studio —— GPU 版镜像（CUDA 12.x，PyTorch 2.6.0）
 #
 #  兼容性（本机 + 服务器同时适用）：
 #    - 本机    RTX 3080（CC 8.6）驱动 610.88 / CUDA UMD 13.3
 #    - 服务器  RTX 2070（CC 7.5）驱动 580.173 / CUDA 13.0
 #  原理：
 #    1) 容器内 CUDA 运行时版本必须 <= 主机驱动支持的 CUDA 版本。
-#       两台主机均为 13.x，故选用 CUDA 12.4 的 PyTorch 可同时兼容。
-#    2) PyTorch cu124 wheel 内置 sm_75(图灵) 与 sm_86(安培) 内核，
-#       RTX 2070 / RTX 3080 均在支持范围内。
-#    3) 运行时只需主机通过 nvidia-container-toolkit 挂载驱动
+#       两台主机均为 13.x，故选用 CUDA 12.x 的 PyTorch 可同时兼容。
+#    2) 本镜像通过阿里云 PyPI 镜像安装 torch 2.6.0（Linux 版即 CUDA 构建，
+#       自带 CUDA 12.4 运行时 + cuDNN，兼容驱动 CUDA >= 12.4）。
+#    3) RTX 2070（sm_75）/ RTX 3080（sm_86）均在支持范围内。
+#    4) 运行时只需主机通过 nvidia-container-toolkit 挂载驱动
 #       （libcuda.so.1），容器内无需安装完整 CUDA toolkit。
+#
+#  全流程国内网络，apt / pip 均使用阿里云镜像。
 #
 #  构建：docker build -t ml-studio .
 #  运行（主机需已安装 nvidia-container-toolkit）：
@@ -35,7 +38,11 @@ ENV PYTHONUNBUFFERED=1 \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
 # 系统依赖：libgomp1 供 LightGBM 使用；curl 供健康检查
-RUN apt-get update \
+# 先把 apt 源切换为阿里云镜像（国内网络必需）
+RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources 2>/dev/null \
+    || sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list 2>/dev/null \
+    || true; \
+    apt-get update \
     && apt-get install -y --no-install-recommends \
         libgomp1 \
         curl \
@@ -43,18 +50,15 @@ RUN apt-get update \
 
 WORKDIR /app
 
-# ---- 构建参数（国内网络请用镜像加速）----
-#   docker build --build-arg PIP_INDEX=https://mirrors.aliyun.com/pypi/simple/ -t ml-studio .
-ARG PIP_INDEX=https://pypi.org/simple
-# CUDA 12.4 版 PyTorch（内置 CUDA runtime + cuDNN，兼容驱动 CUDA >= 12.4）
-ARG TORCH_INDEX=https://download.pytorch.org/whl/cu124
+# ---- 构建参数（国内网络默认走阿里云镜像，可自行替换为其它镜像源）----
+ARG PIP_INDEX=https://mirrors.aliyun.com/pypi/simple/
 ARG TORCH_VERSION=2.6.0
 
-# 1) 安装 GPU 版 PyTorch（cu124，需主机驱动 CUDA >= 12.4）
+# 1) 安装 GPU 版 PyTorch 2.6.0（Linux 版即 CUDA 构建，自带 CUDA 12.4 运行时）
 # 2) 安装核心依赖（xgboost 官方 wheel 已内置 GPU 支持）
 # 3) 安装可选增强：SHAP 解释 / ONNX 导出
 COPY requirements.txt ./
-RUN pip install --no-cache-dir torch==${TORCH_VERSION} --index-url ${TORCH_INDEX} \
+RUN pip install --no-cache-dir torch==${TORCH_VERSION} --index-url ${PIP_INDEX} \
     && pip install --no-cache-dir -r requirements.txt --index-url ${PIP_INDEX} \
     && pip install --no-cache-dir shap onnx onnxruntime --index-url ${PIP_INDEX}
 
