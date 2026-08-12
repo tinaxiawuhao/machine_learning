@@ -145,23 +145,29 @@ class SmartSelector(BaseEstimator, TransformerMixin):
             vt.fit(X)
             mask &= vt.get_support()
 
-        # 2. 高相关剔除（保留方差较大的一方）
+        # 2. 高相关剔除（保留方差较大的一方；常量特征不参与，避免 NaN）
         if self.corr_threshold and self.corr_threshold < 1.0 and mask.sum() > 1:
             cols = np.where(mask)[0]
             Xsub = X[:, cols]
             var = np.nanvar(Xsub, axis=0)
-            corr = np.corrcoef(Xsub, rowvar=False)
             keep = np.ones(len(cols), dtype=bool)
-            for i in range(len(cols)):
-                if not keep[i]:
-                    continue
-                for j in range(i + 1, len(cols)):
-                    if keep[j] and abs(corr[i, j]) > self.corr_threshold:
-                        if var[i] >= var[j]:
-                            keep[j] = False
-                        else:
-                            keep[i] = False
-                            break
+            nz = np.where(var > 1e-12)[0]  # 仅对非常量特征计算相关性
+            if len(nz) > 1:
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    corr = np.corrcoef(Xsub[:, nz], rowvar=False)
+                corr = np.nan_to_num(corr, nan=0.0)
+                for a in range(len(nz)):
+                    i = nz[a]
+                    if not keep[i]:
+                        continue
+                    for b in range(a + 1, len(nz)):
+                        j = nz[b]
+                        if keep[j] and abs(corr[a, b]) > self.corr_threshold:
+                            if var[i] >= var[j]:
+                                keep[j] = False
+                            else:
+                                keep[i] = False
+                                break
             mask[cols] = keep
 
         # 3. 监督筛选（互信息 / F 检验）

@@ -428,6 +428,19 @@ def _build_ensemble(fitted: dict, rows: list[dict], dataset, task, method,
     estimators = [(n, fitted[n].model) for n in top_names[:3]]
     y = y_all.ravel() if task == TASK_CLASSIFICATION else y_all
 
+    # 防御：成员类别数不一致（如目标只有 1 个类别）时，投票/堆叠必然失败
+    if task == TASK_CLASSIFICATION:
+        sizes = []
+        for _, est in estimators:
+            try:
+                sizes.append(len(getattr(est, "classes_", None) or []))
+            except Exception:
+                sizes.append(-1)
+        if sizes and any(s != sizes[0] for s in sizes):
+            raise ValueError(
+                "无法构建集成：成员模型预测的类别数不一致。常见原因是目标变量类别过少"
+                "（如只有 1 个类别），请确认分类目标列包含至少 2 个不同取值。")
+
     if task == TASK_CLASSIFICATION:
         from sklearn.ensemble import VotingClassifier, StackingClassifier
         from sklearn.linear_model import LogisticRegression
@@ -448,9 +461,19 @@ def _build_ensemble(fitted: dict, rows: list[dict], dataset, task, method,
                                     cv=max(2, min(3, len(X_all) // 5 + 1)), n_jobs=1)
 
     t0 = time.time()
-    ens.fit(X_all, y)
+    try:
+        ens.fit(X_all, y)
+        metrics = _score_full(ens, X_all, y, dataset)
+    except Exception as e:
+        msg = str(e)
+        if any(k in msg.lower() for k in ("inhomogeneous", "only one class",
+                                          "one unique value", "at least 2 classes",
+                                          "1 class")):
+            raise ValueError(
+                "无法构建集成：成员模型预测的类别不一致（常见于分类目标只有 1 个类别）。"
+                "请确认目标列包含至少 2 个不同取值。") from e
+        raise
     fit_time = time.time() - t0
-    metrics = _score_full(ens, X_all, y, dataset)
     fm = FittedModel(
         model=ens,
         model_name=f"Ensemble({'+'.join(top_names)})",

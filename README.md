@@ -58,8 +58,12 @@ streamlit run app.py
 
 启动后浏览器访问 **http://localhost:8501**。
 
-> **注意**：`requirements.txt` 中的 `torch` 默认安装 CUDA 版（Windows/Linux 体积较大）。
-> 如需 CPU 版（推荐，体积小）：
+> **注意**：本项目默认使用 **GPU（CUDA 12.6）版 PyTorch**。`pip install -r requirements.txt`
+> 会安装 CPU 版 torch，请随后单独安装 GPU 版（RTX 30/40 系列驱动 CUDA >= 12.6 均兼容）：
+> ```bash
+> pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cu126
+> ```
+> 如需 CPU 版（体积小）：
 > ```bash
 > pip install torch --index-url https://download.pytorch.org/whl/cpu
 > ```
@@ -95,7 +99,7 @@ pkill -f "streamlit run app.py"
 
 ```bash
 pip install -r requirements.txt --index-url https://mirrors.aliyun.com/pypi/simple/
-pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cu126
 ```
 
 ### 🧪 快速自检

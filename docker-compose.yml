@@ -39,4 +39,6 @@ services:
       - STREAMLIT_SERVER_HEADLESS=true
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      # XGBoost 默认走 CPU（最稳定）；如需 XGBoost 用 GPU，取消下行注释
+      # - ML_XGB_GPU=1
     restart: unless-stopped

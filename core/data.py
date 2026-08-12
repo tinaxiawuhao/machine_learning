@@ -137,6 +137,17 @@ def validate_dataset_targets(dataset) -> Optional[str]:
                             "重新生成数据集（系统会自动剔除无效目标行）。")
             except (ValueError, TypeError):
                 pass
+    # 分类任务：目标必须至少包含 2 个类别
+    if getattr(dataset, "task_type", None) == TASK_CLASSIFICATION:
+        y = getattr(dataset, "y_train", None)
+        if y is not None and getattr(y, "size", 0):
+            try:
+                n_uniq = len(np.unique(np.asarray(y).ravel()))
+            except Exception:
+                n_uniq = 0
+            if n_uniq < 2:
+                return ("目标变量只有 1 个类别，无法进行分类训练。请回到「数据准备」页"
+                        "更换目标列，或将该列的任务类型改为「回归」。")
     return None
 
 
@@ -240,6 +251,10 @@ def prepare_dataset(
         y_enc = label_encoder.fit_transform(y_raw.astype(str))
         class_names = [str(c) for c in label_encoder.classes_]
         n_classes = len(class_names)
+        if n_classes < 2:
+            raise ValueError(
+                f"目标变量只有 1 个类别（{class_names[0]}），分类任务至少需要 2 个不同取值。"
+                "请更换目标列，或将该列的任务类型改为「回归」。")
         y_arr = y_enc.reshape(-1, 1).astype(np.float32)
     else:
         # 回归：单目标取 1 列，多目标保留全部列（按列分别标准化）

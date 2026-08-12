@@ -14,6 +14,23 @@ from ui.components import require_dataset
 _SLOW_MARKS = {"SVC / SVR": "训练较慢", "KNN": "预测较慢"}
 
 
+def _adopt_model(adopt: str):
+    """采纳排行榜模型：记录参数并跳转训练页（on_click 回调，脚本执行前执行）。"""
+    fm = st.session_state.fitted_models.get(adopt)
+    if fm is None:
+        # 集成模型以 model_name 存储（字典键为 "Ensemble"）
+        for _fm in st.session_state.fitted_models.values():
+            if getattr(_fm, "model_name", None) == adopt:
+                fm = _fm
+                break
+    st.session_state.active_fitted = adopt
+    if fm is not None:
+        # 记住 AutoML 探索到的最佳参数，供训练页预填/优化训练
+        st.session_state.adopted_model = adopt
+        st.session_state.adopted_params = dict(fm.params)
+    st.session_state.page = "训练"
+
+
 def _mark_slow(names) -> list[str]:
     return [f"{n}（{_SLOW_MARKS[n]}）" if n in _SLOW_MARKS else n for n in names]
 
@@ -192,22 +209,16 @@ def render():
 
         # 采纳最佳
         st.markdown("**从排行榜采纳一个模型进入训练/评估**：")
-        adopt = st.selectbox("选择模型", lb["模型"].tolist())
-        if st.button("✅ 采纳该模型", type="primary"):
-            fm = st.session_state.fitted_models.get(adopt)
-            if fm is None:
-                # 集成模型以 model_name 存储（字典键为 "Ensemble"）
-                for _fm in st.session_state.fitted_models.values():
-                    if getattr(_fm, "model_name", None) == adopt:
-                        fm = _fm
-                        break
-            st.session_state.active_fitted = adopt
-            if fm is not None:
-                # 记住 AutoML 探索到的最佳参数，供训练页预填/优化训练
-                st.session_state.adopted_model = adopt
-                st.session_state.adopted_params = dict(fm.params)
-            st.session_state.page = "训练"
-            st.rerun()
+        try:
+            model_choices = [str(m) for m in lb["模型"].tolist()] if "模型" in lb.columns else []
+        except Exception:
+            model_choices = []
+        if not model_choices:
+            st.warning("排行榜暂无可用模型，无法采纳。请检查下方失败详情。")
+        else:
+            adopt = st.selectbox("选择模型", model_choices)
+            st.button("✅ 采纳该模型", type="primary",
+                      on_click=_adopt_model, args=(adopt,))
 
     if st.session_state.get("explore_errors"):
         with st.expander("⚠️ 部分模型/参数组合训练失败详情"):

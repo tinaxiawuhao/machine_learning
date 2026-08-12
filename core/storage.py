@@ -5,6 +5,7 @@ import io
 import json
 import time
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Optional
 
 import joblib
@@ -14,6 +15,19 @@ import pandas as pd
 from core.config import MODELS_DIR
 from core.data import Dataset
 from core.training import FittedModel
+
+
+def _resolve_model_path(sm_path: str) -> Path:
+    """解析持久化模型路径。
+
+    元数据里保存的是绝对路径，跨环境（如 Docker 挂载 /app/models 与本地 models/）
+    时可能不存在。此时回退到当前 MODELS_DIR 下同文件名。
+    """
+    p = Path(sm_path)
+    if p.exists():
+        return p
+    alt = MODELS_DIR / p.name
+    return alt if alt.exists() else p
 
 
 @dataclass
@@ -66,8 +80,19 @@ def save_model(fm: FittedModel, dataset: Dataset, custom_name: str = "",
         except Exception:
             pass
 
+    # 深度学习模型按值序列化（权重 + 结构参数），避免类对象身份不一致的 pickle 问题
+    keras_data = {}
+    if fm.framework == "TensorFlow / Keras" and hasattr(model_obj, "model") \
+            and hasattr(model_obj.model, "to_json"):
+        from core.models.keras_models import keras_serialize
+        keras_data = keras_serialize(model_obj)
+    torch_data = {}
+    if fm.framework == "PyTorch" and getattr(model_obj, "net", None) is not None:
+        from core.models.torch_models import torch_serialize
+        torch_data = torch_serialize(model_obj)
+
     payload = {
-        "model": model_obj,
+        "model": None if (keras_data or torch_data) else model_obj,
         "model_name": fm.model_name,
         "model_kind": fm.model_kind,
         "framework": fm.framework,
@@ -102,6 +127,8 @@ def save_model(fm: FittedModel, dataset: Dataset, custom_name: str = "",
         "metrics": metrics or {},
         "custom_name": custom_name or fm.model_name,
     }
+    payload.update(keras_data)
+    payload.update(torch_data)
     joblib.dump(payload, path)
 
     sm = SavedModel(
@@ -137,6 +164,9 @@ def list_saved_models() -> list[SavedModel]:
         try:
             with open(p, encoding="utf-8") as f:
                 data = json.load(f)
+            # 跨环境修复：若存储的绝对路径不存在，按元数据同目录下的 pkl 文件定位
+            if not Path(data.get("path", "")).exists():
+                data["path"] = str(p.with_suffix(".pkl"))
             models.append(SavedModel(**{k: v for k, v in data.items()}))
         except Exception:
             continue
@@ -145,7 +175,7 @@ def list_saved_models() -> list[SavedModel]:
 
 def load_saved_model(sm: SavedModel) -> tuple[FittedModel, Dataset, dict, dict]:
     """加载持久化模型，返回 (FittedModel, Dataset, metrics, scalers)。"""
-    payload = joblib.load(sm.path)
+    payload = joblib.load(_resolve_model_path(sm.path))
     ds = Dataset(
         X_train=None, X_test=payload.get("X_test"), y_train=None,
         y_test=payload.get("y_test"),
@@ -167,8 +197,17 @@ def load_saved_model(sm: SavedModel) -> tuple[FittedModel, Dataset, dict, dict]:
         categorical_values=payload["dataset"].get("categorical_values", {}),
         dropped_rows=payload["dataset"].get("dropped_rows", 0),
     )
+    # 深度学习模型按值反序列化（Keras / PyTorch）
+    if payload.get("keras_json"):
+        from core.models.keras_models import keras_deserialize
+        model_obj = keras_deserialize(payload)
+    elif payload.get("torch_state_dict"):
+        from core.models.torch_models import torch_deserialize
+        model_obj = torch_deserialize(payload)
+    else:
+        model_obj = payload["model"]
     fm = FittedModel(
-        model=payload["model"],
+        model=model_obj,
         model_name=payload["model_name"],
         model_kind=payload.get("model_kind", ""),
         framework=payload["framework"],
@@ -184,7 +223,7 @@ def load_saved_model(sm: SavedModel) -> tuple[FittedModel, Dataset, dict, dict]:
 
 def delete_model(sm: SavedModel):
     import os
-    for p in (sm.path, _meta_path(sm)):
+    for p in (_resolve_model_path(sm.path), _meta_path(sm)):
         try:
             os.remove(p)
         except OSError:

@@ -115,13 +115,11 @@ def render():
                 progress_cb=cb,
             )
             st.session_state.dataset = ds
-            # 数据集已变更，旧模型/排行榜/采纳参数不再适用
+            # 数据集已变更，旧模型/排行榜不再适用
             st.session_state.fitted_models = {}
             st.session_state.active_fitted = None
             st.session_state.leaderboard = None
             st.session_state.explore_errors = []
-            st.session_state.pop("adopted_model", None)
-            st.session_state.pop("adopted_params", None)
             progress.progress(1.0)
             text.text("✅ 数据处理完成")
             st.rerun()

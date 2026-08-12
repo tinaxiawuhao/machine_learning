@@ -78,6 +78,11 @@ def train_model(dataset: Dataset, model_name: str, params: dict,
             X_train, X_val, y_train, y_val = train_test_split(
                 X_train, y_train, test_size=0.15, random_state=42)
 
+    # 内部验证集若只剩 1 个类别，则放弃早停验证（避免 XGBoost/LightGBM/CatBoost 报错）
+    if (task_type == TASK_CLASSIFICATION and X_val is not None
+            and len(np.unique(np.asarray(y_val).ravel())) < 2):
+        X_val = y_val = None
+
     if stop_check and stop_check():
         raise RuntimeError("训练已中止")
 
@@ -160,6 +165,9 @@ def build_ensemble(fitted_models: list[FittedModel], dataset: Dataset,
     models = [(fm.label, fm.model) for fm in fitted_models]
     task = dataset.task_type
     if task == TASK_CLASSIFICATION:
+        if len(np.unique(np.asarray(dataset.y_train).ravel())) < 2:
+            raise ValueError(
+                "目标变量只有 1 个类别，无法构建集成。请更换目标列或改为「回归」任务。")
         est = VotingClassifier(estimators=models, voting="soft")
         est.fit(dataset.X_train, dataset.y_train.ravel())
     else:

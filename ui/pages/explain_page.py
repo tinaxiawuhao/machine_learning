@@ -18,9 +18,10 @@ def render():
     if not require_dataset():
         return
     ds = st.session_state.dataset
-    fitted = st.session_state.get("fitted_models", {})
+    from ui.components import workflow_filtered_models
+    fitted = workflow_filtered_models()
     if not fitted:
-        st.warning("请先在「训练」页训练一个模型。")
+        st.warning("请先在「训练」/「深度训练」页训练一个对应路线的模型。")
         return
 
     names = list(fitted.keys())

@@ -14,9 +14,10 @@ lightgbm>=4.0
 catboost>=1.2
 
 # 深度学习
-# 本地 CPU 运行：pip install torch --index-url https://download.pytorch.org/whl/cpu
-# Docker GPU 运行（CUDA 12.4，兼容驱动 CUDA >= 12.4）：
-#   pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cu124
+# 本地 GPU 运行（默认，CUDA 12.6，兼容驱动 CUDA >= 12.6，如 RTX 30/40 系列）：
+#   pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cu126
+# 如需本地 CPU 运行（体积小）：
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
 torch>=2.1
 
 # 可选：SHAP 模型解释

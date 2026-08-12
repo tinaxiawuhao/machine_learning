@@ -29,7 +29,17 @@ def render():
 
         sel = st.selectbox("选择模型进行操作", [f"{s.name} ({s.model_name})" for s in saved])
         sm = saved[[f"{s.name} ({s.model_name})" for s in saved].index(sel)]
-        fm, ds, metrics, payload = load_saved_model(sm)
+        try:
+            fm, ds, metrics, payload = load_saved_model(sm)
+        except Exception as e:
+            st.error(f"模型加载失败：{e}")
+            st.warning("该模型可能由不同环境/版本（如 Docker GPU 版与本地 CPU 版）保存，"
+                       "或模型文件已损坏，无法在当前环境解析。可将其删除。")
+            if st.button("🗑️ 删除该模型", key="del_broken", type="primary"):
+                delete_model(sm)
+                st.session_state.saved_models = list_saved_models()
+                st.rerun()
+            return
 
         c1, c2, c3 = st.columns(3)
         if c1.button("📥 下载模型 (.pkl)", width='stretch'):

@@ -82,11 +82,12 @@ def render():
         return
     ds = st.session_state.dataset
 
-    # 来源：会话已训练模型 or 持久化模型
-    fitted = st.session_state.fitted_models
+    # 来源：会话已训练模型（按当前路线过滤） or 持久化模型
+    from ui.components import workflow_filtered_models
+    fitted = workflow_filtered_models()
     saved_models = st.session_state.get("saved_models", [])
     if not fitted and not saved_models:
-        st.warning("请先在「训练」页训练一个模型，或在「模型库」加载一个模型。")
+        st.warning("请先在「训练」/「深度训练」页训练一个模型，或在「模型库」加载一个模型。")
         return
 
     src = st.radio("模型来源", ["会话中已训练", "模型库（持久化）"], horizontal=True)
@@ -100,8 +101,14 @@ def render():
         sm_names = [f"{s.name} ({s.model_name})" for s in saved_models]
         sel_sm = st.selectbox("选择已保存模型", sm_names)
         sm = saved_models[sm_names.index(sel_sm)]
-        fm, ds_loaded, metrics, _ = load_saved_model(sm)
-        ds = ds_loaded  # 用保存时的数据集元数据
+        try:
+            fm, ds_loaded, metrics, _ = load_saved_model(sm)
+            ds = ds_loaded  # 用保存时的数据集元数据
+        except Exception as e:
+            st.error(f"模型加载失败：{e}")
+            st.warning("该模型可能由不同环境/版本（如 Docker GPU 版与本地 CPU 版）保存，"
+                       "或文件已损坏，无法在当前环境解析。可到「模型库」页删除。")
+            fm = None
 
     if fm is None:
         st.info("当前来源无可评估模型。")

@@ -15,12 +15,13 @@ from ui.styles import hero
 
 
 def _pick_model():
-    """返回 (FittedModel, Dataset, source_label)。"""
-    fitted = st.session_state.get("fitted_models", {})
+    """返回 (FittedModel, Dataset, source_label)。会话模型按当前路线过滤。"""
+    from ui.components import workflow_filtered_models
+    fitted = workflow_filtered_models()
     saved = st.session_state.get("saved_models", [])
 
     if not fitted and not saved:
-        st.warning("暂无模型。请先在「训练」页训练模型，或从「模型库」加载。")
+        st.warning("暂无模型。请先在「训练」/「深度训练」页训练模型，或从「模型库」加载。")
         return None, None, None
 
     src = st.radio("模型来源", ["会话中已训练", "模型库（持久化）"], horizontal=True)

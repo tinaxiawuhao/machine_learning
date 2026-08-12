@@ -25,15 +25,41 @@ PAGES = {
     "数据准备": "ui.pages.data_page",
     "AutoML": "ui.pages.automl_page",
     "训练": "ui.pages.train_page",
+    "深度训练": "ui.pages.dl_train_page",
     "评估": "ui.pages.evaluate_page",
     "预测": "ui.pages.predict_page",
     "解释": "ui.pages.explain_page",
     "模型库": "ui.pages.models_page",
 }
 
-# 侧边栏导航（仅保留 4 项）；「训练」为多步工作流
-NAV_ITEMS = ["首页", "训练", "预测", "模型库"]
-WORKFLOW_STEPS = ["数据准备", "AutoML", "训练", "评估", "解释"]
+# 侧边栏导航：「训练」为树模型建模工作流，「深度训练」为 PyTorch 专用
+NAV_ITEMS = ["首页", "训练", "深度训练", "预测", "模型库"]
+
+# 建模工作流（两条路线共用 数据准备 / 评估 / 解释 步骤）
+TREE_WORKFLOW = ["数据准备", "AutoML", "训练", "评估", "解释"]
+DL_WORKFLOW = ["数据准备", "深度训练", "评估", "解释"]
+
+
+def _current_workflow() -> list:
+    """当前建模工作流步骤（由会话状态 workflow 决定）。"""
+    return DL_WORKFLOW if st.session_state.get("workflow") == "dl" else TREE_WORKFLOW
+
+
+# ---- 导航回调：在脚本执行前切换页面，避免旧页面被重算一次 ----
+def _navigate_to(page: str):
+    st.session_state.page = page
+
+
+def _nav_train():
+    st.session_state.workflow = "tree"
+    st.session_state.page = ("训练" if st.session_state.dataset is not None
+                             else TREE_WORKFLOW[0])
+
+
+def _nav_deep_train():
+    st.session_state.workflow = "dl"
+    st.session_state.page = ("深度训练" if st.session_state.dataset is not None
+                             else DL_WORKFLOW[0])
 
 
 def _render_page(page_name: str):
@@ -51,31 +77,28 @@ def _render_stepper(steps: list, idx: int):
     st.markdown(f'<div class="stepper">{"".join(items)}</div>', unsafe_allow_html=True)
 
 
-def _render_step_nav(idx: int):
-    """工作流底部：上一步 / 下一步。"""
-    steps = WORKFLOW_STEPS
+def _render_step_nav(idx: int, steps: list):
+    """工作流底部：上一步 / 下一步（on_click 跳页，避免旧页面重算）。"""
     st.markdown("---")
     c1, c2, c3 = st.columns([1, 3, 1])
     with c1:
-        if idx > 0 and st.button("← 上一步", key="wf_prev", width='stretch'):
-            st.session_state.page = steps[idx - 1]
-            st.rerun()
+        if idx > 0:
+            st.button("← 上一步", key="wf_prev", width='stretch',
+                      on_click=_navigate_to, args=(steps[idx - 1],))
     with c3:
         if idx < len(steps) - 1:
-            if st.button("下一步 →", key="wf_next", type="primary", width='stretch'):
-                st.session_state.page = steps[idx + 1]
-                st.rerun()
-        elif st.button("完成", key="wf_done", type="primary", width='stretch'):
-            st.session_state.page = "首页"
-            st.rerun()
+            st.button("下一步 →", key="wf_next", type="primary", width='stretch',
+                      on_click=_navigate_to, args=(steps[idx + 1],))
+        else:
+            st.button("完成", key="wf_done", type="primary", width='stretch',
+                      on_click=_navigate_to, args=("首页",))
 
 
-def _render_workflow():
-    steps = WORKFLOW_STEPS
+def _render_workflow(steps: list):
     idx = steps.index(st.session_state.page)
     _render_stepper(steps, idx)
     _render_page(st.session_state.page)
-    _render_step_nav(idx)
+    _render_step_nav(idx, steps)
 
 
 def _sidebar():
@@ -90,13 +113,19 @@ def _sidebar():
         st.markdown("#### 功能导航")
         for name in NAV_ITEMS:
             if name == "训练":
-                active = st.session_state.page in WORKFLOW_STEPS
+                active = (st.session_state.get("workflow") != "dl"
+                          and st.session_state.page in TREE_WORKFLOW)
+                cb, cb_args = _nav_train, None
+            elif name == "深度训练":
+                active = (st.session_state.get("workflow") == "dl"
+                          and st.session_state.page in DL_WORKFLOW)
+                cb, cb_args = _nav_deep_train, None
             else:
                 active = st.session_state.page == name
+                cb, cb_args = _navigate_to, (name,)
             kind = "primary" if active else "secondary"
-            if st.button(name, key=f"nav_{name}", type=kind, width='stretch'):
-                st.session_state.page = WORKFLOW_STEPS[0] if name == "训练" else name
-                st.rerun()
+            st.button(name, key=f"nav_{name}", type=kind, width='stretch',
+                      on_click=cb, args=cb_args)
 
         st.markdown("---")
         st.markdown("#### 框架状态")
@@ -146,8 +175,9 @@ def main():
 
     try:
         page_name = st.session_state.page
-        if page_name in WORKFLOW_STEPS:
-            _render_workflow()
+        steps = _current_workflow()
+        if page_name in steps:
+            _render_workflow(steps)
         else:
             _render_page(page_name)
     except Exception as e:

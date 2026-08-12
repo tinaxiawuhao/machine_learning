@@ -1,4 +1,4 @@
-"""模型训练页：手动调参训练 / AutoML 采纳模型优化训练 / 集成优化重训。"""
+"""模型训练页：树模型 / 经典模型手动调参训练。"""
 from __future__ import annotations
 
 import streamlit as st
@@ -7,38 +7,8 @@ from core.config import TASK_CLASSIFICATION
 from core.models.registry import (COMMON_TRAIN_PARAMS, available_model_names,
                                   get_params_for_model, get_spec)
 from core.training import train_model
-from ui.components import require_dataset
+from ui.components import render_fitted_models, render_param, require_dataset
 from ui.styles import hero
-
-
-def render_param(ps, params: dict, prefix: str = ""):
-    """根据 ParamSpec 渲染一个参数控件，写回 params。"""
-    key = f"{prefix}{ps.key}"
-    label = ps.label
-    if ps.ptype == "int":
-        params[ps.key] = int(st.number_input(
-            label, min_value=int(ps.min), max_value=int(ps.max),
-            value=int(ps.default), step=int(ps.step), key=key,
-            help=ps.help or None))
-    elif ps.ptype == "float":
-        params[ps.key] = float(st.number_input(
-            label, min_value=float(ps.min), max_value=float(ps.max),
-            value=float(ps.default), step=float(ps.step), key=key,
-            help=ps.help or None, format="%.4f"))
-    elif ps.ptype == "choice":
-        params[ps.key] = st.selectbox(label, ps.choices,
-                                      index=ps.choices.index(ps.default) if ps.default in ps.choices else 0,
-                                      key=key, help=ps.help or None)
-    elif ps.ptype == "bool":
-        params[ps.key] = st.checkbox(label, value=bool(ps.default), key=key,
-                                     help=ps.help or None)
-    elif ps.ptype == "layers":
-        raw = st.text_input(label, value=",".join(str(x) for x in ps.default),
-                            key=key, help=ps.help or None)
-        try:
-            params[ps.key] = [int(x.strip()) for x in raw.split(",") if x.strip()]
-        except Exception:
-            params[ps.key] = ps.default
 
 
 def _ensemble_member_options(task_type) -> list[str]:
@@ -111,18 +81,18 @@ def _render_ensemble_panel(ds):
 def _render_single_model(ds):
     task_type = ds.task_type
 
-    # 当前可用框架（过滤 Torch 缺失）
+    # 当前可用框架（树模型/经典模型，按框架可用性过滤）
     from core.config import framework_available
     avail = framework_available()
 
     # ---------- 模型选择 ----------
-    names = available_model_names(task_type, include_dl=True)
-    filtered = []
-    for n in names:
-        spec = get_spec(n)
-        if spec.framework == "PyTorch" and not avail.get("PyTorch"):
-            continue
-        filtered.append(n)
+    names = available_model_names(task_type, include_dl=False)
+    filtered = [n for n in names
+                if get_spec(n).framework in avail and avail[get_spec(n).framework]]
+
+    if not filtered:
+        st.warning("当前任务类型下没有可用模型（框架未安装）。")
+        return
 
     pre = st.session_state.get("active_fitted")
     default_idx = filtered.index(pre) if pre in filtered else 0
@@ -205,23 +175,6 @@ def _render_single_model(ds):
             st.error(f"训练失败: {e}")
 
 
-def _render_fitted_models():
-    if not st.session_state.fitted_models:
-        return
-    st.markdown("---")
-    st.markdown("### 🧠 本次会话已训练模型")
-    names_ = list(st.session_state.fitted_models.keys())
-    active = st.session_state.get("active_fitted")
-    idx = names_.index(active) if active in names_ else 0
-    sel = st.selectbox("选择要评估的模型", names_, index=idx, key="eval_model_sel")
-    st.session_state.active_fitted = sel
-    fm = st.session_state.fitted_models[sel]
-    st.caption(f"框架: {fm.framework} | 耗时: {fm.fit_time:.2f}s | 任务: {fm.task_type}")
-    if st.button("📊 前往评估", width='stretch'):
-        st.session_state.page = "评估"
-        st.rerun()
-
-
 def render():
     if not require_dataset():
         return
@@ -237,4 +190,4 @@ def render():
     else:
         _render_single_model(ds)
 
-    _render_fitted_models()
+    render_fitted_models()
