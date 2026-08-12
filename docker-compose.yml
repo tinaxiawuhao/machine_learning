@@ -20,8 +20,8 @@ services:
     build:
       context: .
       args:
-        # 国内网络默认：https://mirrors.aliyun.com/pypi/simple/
-        PIP_INDEX: https://mirrors.aliyun.com/pypi/simple/
+        # 国内网络：清华 / 阿里云 / 中科大均可用
+        PIP_INDEX: https://pypi.tuna.tsinghua.edu.cn/simple/
     image: ml-studio:latest
     container_name: ml-studio
     # 将所有 GPU 暴露给容器（等价 docker run --gpus all）

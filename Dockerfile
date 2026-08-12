@@ -50,8 +50,8 @@ RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debia
 
 WORKDIR /app
 
-# ---- 构建参数（国内网络默认走阿里云镜像，可自行替换为其它镜像源）----
-ARG PIP_INDEX=https://mirrors.aliyun.com/pypi/simple/
+# ---- 构建参数（国内网络默认走清华 PyPI 镜像，可自行替换为阿里云/中科大等）----
+ARG PIP_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple/
 ARG TORCH_VERSION=2.6.0
 
 # 1) 安装 GPU 版 PyTorch 2.6.0（Linux 版即 CUDA 构建，自带 CUDA 12.4 运行时）
