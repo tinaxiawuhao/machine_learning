@@ -1,0 +1,24 @@
+# ML Studio 核心依赖
+streamlit>=1.36
+pandas>=2.0
+numpy>=1.24
+scikit-learn>=1.3
+matplotlib>=3.7
+plotly>=5.18
+joblib>=1.3
+openpyxl>=3.1
+
+# 梯度提升树
+xgboost>=2.0
+lightgbm>=4.0
+catboost>=1.2
+
+# 深度学习（CPU 版 PyTorch；如需 CUDA 请安装官方对应版本）
+# 安装 CPU 版：pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch>=2.1
+
+# 可选：SHAP 模型解释
+# pip install shap
+
+# 可选：ONNX 导出
+# pip install onnx onnxruntime

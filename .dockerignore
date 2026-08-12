@@ -1,0 +1,23 @@
+# Python
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# 运行产物
+models/
+log/
+
+# 版本控制 / IDE
+.git/
+.gitignore
+.idea/
+.vscode/
+*.swp
+
+# 文档与测试（运行时不需要，保持镜像精简）
+*.md
+smoke_test.py

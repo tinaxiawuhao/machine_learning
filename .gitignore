@@ -1,0 +1,78 @@
+# ---------- Python ----------
+.venv/
+venv/
+env/
+.venv.bak/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+wheels/
+*.so
+
+# ---------- 测试 / 静态检查缓存 ----------
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# ---------- 运行产物（训练/评估生成，不入库） ----------
+models/
+assets/
+catboost_info/
+log/
+logs/
+*.log
+run.log
+run.log.err
+mlruns/
+lightning_logs/
+tensorboard/
+
+# ---------- 导出/序列化产物 ----------
+*.onnx
+*.keras
+*.h5
+*.hdf5
+*.pt
+*.pth
+*.joblib
+*.pkl
+
+# ---------- 环境与密钥 ----------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets.*
+credentials.json
+
+# ---------- 数据文件（含数据不要提交） ----------
+*.csv
+*.xlsx
+*.xls
+!examples/**/*.csv
+!examples/**/*.xlsx
+
+# ---------- 操作系统 / IDE ----------
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# ---------- 其它 ----------
+.tmp/
+tmp/
+temp/
+streamlit_app.log
